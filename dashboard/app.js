@@ -33,8 +33,6 @@
   let points = [];
   let logEntries = [];
   let lastSampleAt = 0;
-  let demoTimer = null;
-  let demoActive = false;
 
   /* ---------- settings ---------- */
 
@@ -300,39 +298,6 @@
 
   /* ---------- MQTT ---------- */
 
-  function clearData() {
-    points = [];
-    logEntries = [];
-    lastSampleAt = 0;
-    el.soilPct.textContent = '--';
-    el.soilRaw.textContent = '--';
-    el.lux.textContent = '--';
-    el.calibrated.textContent = '--';
-    el.soilBar.style.width = '0%';
-    el.soilBadge.textContent = '--';
-    el.soilBadge.className = 'badge';
-    el.lastUpdate.textContent = '--';
-    el.soilCard.classList.remove('stale');
-    el.rawLog.textContent = '等待数据…';
-    renderCharts();
-  }
-
-  function stopDemo() {
-    if (demoTimer) {
-      clearInterval(demoTimer);
-      demoTimer = null;
-    }
-    if (demoActive) {
-      demoActive = false;
-      clearData();
-      const url = new URL(location.href);
-      if (url.searchParams.has('demo')) {
-        url.searchParams.delete('demo');
-        history.replaceState(null, '', url.pathname + url.search + url.hash);
-      }
-    }
-  }
-
   function disconnect() {
     manualClose = true;
     if (client) {
@@ -346,7 +311,6 @@
 
   function connect() {
     if (client) { disconnect(); return; }
-    stopDemo();
 
     const broker = el.broker.value.trim().replace(/^wss?:\/\//i, '').replace(/\/+$/, '');
     const port = Number(el.port.value);
@@ -434,46 +398,6 @@
     });
   }
 
-  /* ---------- demo mode (?demo=1) ---------- */
-
-  function startDemo() {
-    demoActive = true;
-    setStatus('connecting', '演示模式：不连接云端');
-    el.pill.textContent = '演示';
-    const now = Date.now();
-    let soil = 32, lux = 180;
-    for (let i = 28; i >= 0; i--) {
-      soil = Math.max(5, Math.min(95, soil + (Math.random() - 0.5) * 4));
-      lux = Math.max(0, lux + (Math.random() - 0.5) * 60);
-      points.push({ t: now - i * 60000, soil: Math.round(soil), raw: Math.round(3145 - soil * 20), lux: Math.round(lux * 10) / 10 });
-    }
-    lastSampleAt = now;
-    el.soilPct.textContent = String(points[points.length - 1].soil);
-    el.soilRaw.textContent = String(points[points.length - 1].raw);
-    el.lux.textContent = points[points.length - 1].lux.toFixed(1);
-    el.calibrated.textContent = '演示';
-    el.soilBar.style.width = points[points.length - 1].soil + '%';
-    el.soilBadge.textContent = '演示';
-    el.soilBadge.className = 'badge';
-    el.rawLog.textContent = '演示数据：未连接 MQTT，仅用于预览界面。';
-    renderCharts();
-    updateAge();
-    demoTimer = setInterval(() => {
-      const p = points[points.length - 1];
-      const soil = Math.max(5, Math.min(95, p.soil + (Math.random() - 0.5) * 3));
-      const lux = Math.max(0, p.lux + (Math.random() - 0.5) * 50);
-      const t = Date.now();
-      points.push({ t, soil: Math.round(soil), raw: Math.round(3145 - soil * 20), lux: Math.round(lux * 10) / 10 });
-      if (points.length > MAX_POINTS) points = points.slice(points.length - MAX_POINTS);
-      lastSampleAt = t;
-      el.soilPct.textContent = String(points[points.length - 1].soil);
-      el.lux.textContent = points[points.length - 1].lux.toFixed(1);
-      el.soilBar.style.width = points[points.length - 1].soil + '%';
-      renderCharts();
-      updateAge();
-    }, 3000);
-  }
-
   /* ---------- events ---------- */
 
   el.form.addEventListener('submit', (e) => {
@@ -510,10 +434,7 @@
   }
   setStatus('offline', '填写连接设置后开始接收数据');
 
-  const params = new URLSearchParams(location.search);
-  if (params.get('demo') === '1') {
-    startDemo();
-  } else if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch(() => { /* PWA is optional */ });
   }
 })();
