@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>盆栽监测 · USB 配网</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1f2b29;background:#f6f8f7;font:16px/1.6 system-ui,'Microsoft YaHei',sans-serif}
+main{max-width:520px;margin:7vh auto;padding:20px 24px}header{border-bottom:2px solid #1d5644;padding-bottom:18px}
+h1{font-size:26px;margin:3px 0 0}small{font-size:14px;color:#526260}section{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:22px 0}
+button,input{font:inherit;border-radius:6px;padding:10px 14px;min-height:46px}button{border:1px solid #126345;background:#126345;color:white;cursor:pointer;font-weight:600}
+button:disabled{background:#e2e8e6;border-color:#e2e8e6;color:#586962;cursor:default}button:not(:disabled):hover{background:#124b36;color:white}
+#usb{background:white;color:#164d38;flex-shrink:0}#usb:disabled{color:#62716a}#usb:enabled:hover{color:white;background:#124b36}
+label{display:block;font-size:15px;font-weight:600}input{width:100%;display:block;border:1px solid #a6b6b0;color:#142b22;margin:6px 0 18px;background:white;font-weight:400}
+input:focus,button:focus-visible{outline:3px solid #87cbb2;outline-offset:2px}#join{width:100%}output{display:block;padding:14px 0;min-height:76px;color:#175c41;overflow-wrap:anywhere}output.bad{color:#a92e16}
+footer{padding-top:12px;border-top:1px solid #cdd7d4;color:#53615c;font-size:14px}#data{font-variant-numeric:tabular-nums}strong{display:block}
+@media(max-width:480px){main{margin:8px auto;padding:16px}section{flex-wrap:wrap}}
+</style>
+<main>
+<header><small>盆栽监测　/　ESP32</small><h1>连接手机热点</h1></header>
+<section><div><strong id="link">USB 未连接</strong><small id="data">等待设备</small></div><button id="usb">选择串口</button></section>
+<label>热点名称（2.4 GHz）<input id="ssid" value="ESP32_Plant" maxlength="32" autocomplete="off" spellcheck="false"></label>
+<label>热点密码<input id="pw" type="password" maxlength="63" autocomplete="off" disabled></label>
+<button id="join" disabled>连接热点</button>
+<output id="result" aria-live="polite">请先选择 CH9102（COM5）。</output>
+<footer>本地 USB 配网 · 不使用云服务<br>连接成功后，热点信息保存在 ESP32 上。</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const usb=$('usb'),join=$('join'),pw=$('pw'),ssid=$('ssid'),result=$('result');
+const enc=new TextEncoder();
+let port,readTask,reader,verified=false,busy=false,timer,closing=false;
+function show(text,error=false){result.textContent=text;result.className=error?'bad':''}
+function controls(){
+  join.disabled=pw.disabled=!verified||busy;
+  ssid.disabled=busy;
+  usb.textContent=port?'断开串口':'选择串口';
+  $('link').textContent=verified?'ESP32 已识别':port?'正在识别设备':'USB 未连接';
+}
+async function send(bytes){
+  const writer=port.writable.getWriter();
+  try{await writer.write(bytes)}finally{bytes.fill(0);writer.releaseLock()}
+}
+function handle(msg){
+  if(msg.type==='sample'){
+    $('data').textContent=`湿度 ${msg.soil_pct??'—'}%　照度 ${msg.lux??'—'} lx`;
+    return;
+  }
+  if(msg.type!=='wifi'||msg.device!=='plant-v1')return;
+  verified=true;
+  clearTimeout(timer);
+  busy=['joining','busy'].includes(msg.state);
+  controls();
+  if(busy){
+    show('正在连接热点，最长约 25 秒…');
+    timer=setTimeout(()=>{busy=false;controls();show('未收到结果，请重新选择串口核对状态。',true)},29000);
+  }else if(['saved','online'].includes(msg.state)){
+    show(`已连接热点 · IP ${msg.ip} · 信号 ${msg.rssi} dBm`);
+  }else if(msg.state==='idle')show('等待输入热点密码。');
+  else if(msg.state==='retrying')show('正在重连已保存的热点。');
+  else if(msg.state==='storage_error')show('设备保存失败，请检查板上存储。',true);
+  else show('未能连接。请核对名称、密码和 2.4 GHz 频段后重试。',true);
+}
+async function listen(){
+  const decoder=new TextDecoder();let buffer='';
+  reader=port.readable.getReader();
+  try{
+    while(true){
+      const {value,done}=await reader.read();if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      const lines=buffer.split('\n');buffer=lines.pop();
+      if(buffer.length>2048)buffer='';
+      for(const line of lines){let obj;try{obj=JSON.parse(line)}catch{continue}if(obj)handle(obj)}
+    }
+  }catch{}finally{
+    reader.releaseLock();reader=null;
+    if(!closing)disconnect('USB 连接中断，请重新选择串口。',true);
+  }
+}
+async function disconnect(message,error=false){
+  if(closing)return;
+  closing=true;usb.disabled=true;clearTimeout(timer);pw.value='';
+  try{await reader?.cancel();await readTask}catch{}
+  try{await port?.close()}catch{}
+  port=null;verified=busy=closing=false;usb.disabled=false;
+  $('data').textContent='等待设备';controls();show(message,error);
+}
+async function identify(){
+  if(!port||verified||closing)return;
+  try{await send(enc.encode('wifi\n'))}catch{await disconnect('串口写入失败。',true)}
+}
+usb.onclick=async()=>{
+  if(port)return disconnect('串口已释放，设备会继续运行。');
+  usb.disabled=true;
+  try{
+    port=await navigator.serial.requestPort({filters:[{usbVendorId:0x1a86,usbProductId:0x55d4}]});
+    await port.open({baudRate:115200});
+    await port.setSignals({dataTerminalReady:false,requestToSend:false});
+    controls();show('正在核对盆栽固件…');readTask=listen();
+    timer=setTimeout(()=>disconnect('设备未响应，请检查固件和 USB 连接。',true),6500);
+    await identify();setTimeout(identify,1800);setTimeout(identify,3700);
+    usb.disabled=false;
+  }catch(e){await disconnect(e.name==='NotFoundError'?'未选择串口。':'串口不可用，请关闭其他串口工具后重试。',true)}
+};
+join.onclick=async()=>{
+  if(!verified||busy)return;
+  if(!ssid.value||enc.encode(ssid.value).length>32||/[\x00-\x1f]/.test(ssid.value))return show('热点名称须为 1 至 32 字节。',true);
+  if(!/^[\x20-\x7e]{8,63}$/.test(pw.value))return show('密码须为 8 至 63 位英文、数字、空格或半角符号。',true);
+  const bytes=enc.encode(`join\t${ssid.value}\t${pw.value}\n`);pw.value='';
+  busy=true;controls();show('等待设备确认…');
+  timer=setTimeout(()=>disconnect('未收到设备确认，请重新连接串口。',true),5000);
+  try{await send(bytes)}catch{await disconnect('发送失败，请重新选择串口。',true)}
+};
+pw.onkeydown=e=>{if(e.key==='Enter')join.click()};
+if(!navigator.serial||window.top!==window.self){usb.disabled=true;show('请在电脑上用 Edge 或 Chrome 单独打开此文件。',true)}
+</script>
+</html>
