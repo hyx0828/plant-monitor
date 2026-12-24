@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1512">
+  <meta name="description" content="ESP32 盆栽土壤湿度与光照远程监测">
+  <title>盆栽监测</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icons/icon-192.png" alt="" width="40" height="40">
+      <div>
+        <h1>盆栽监测</h1>
+        <p>ESP32 · 土壤湿度与光照</p>
+      </div>
+    </div>
+    <span id="connPill" class="pill offline">未连接</span>
+  </header>
+
+  <main>
+    <section class="card status-card">
+      <div class="status-line">
+        <span class="dot" id="statusDot"></span>
+        <span id="connText">填写连接设置后开始接收数据</span>
+      </div>
+      <div class="status-line muted">
+        <span>最近更新：</span><span id="lastUpdate">--</span>
+      </div>
+      <button id="btnSettings" class="btn ghost" type="button">连接设置</button>
+    </section>
+
+    <section id="settingsPanel" class="card settings hidden">
+      <h2>MQTT 连接设置</h2>
+      <form id="connForm" autocomplete="off">
+        <label>服务器地址
+          <input id="broker" type="text" inputmode="url" spellcheck="false" placeholder="x1d96692.ala.cn-shenzhen.emqxsl.cn" required>
+        </label>
+        <div class="row">
+          <label>端口
+            <input id="port" type="number" min="1" max="65535" inputmode="numeric" value="8084" required>
+          </label>
+          <label>路径
+            <input id="path" type="text" spellcheck="false" value="/mqtt" required>
+          </label>
+        </div>
+        <label>订阅主题
+          <input id="topic" type="text" spellcheck="false" value="plant-v1/e0-5a-1b-c7-e4-f4/sample" required>
+        </label>
+        <label>MQTT 用户名
+          <input id="username" type="text" spellcheck="false" autocomplete="off">
+        </label>
+        <label>MQTT 密码
+          <input id="password" type="password" autocomplete="off">
+        </label>
+        <label class="check">
+          <input id="remember" type="checkbox" checked>
+          <span>记住服务器、主题和用户名（不保存密码）</span>
+        </label>
+        <p class="hint">密码只保留在当前页面内存中，刷新或关闭页面后需要重新输入。页面通过 <code>wss://</code> 连接 EMQX，浏览器会校验证书。</p>
+        <div class="actions">
+          <button id="btnConnect" class="btn primary" type="submit">连接并订阅</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="metrics">
+      <article class="card metric soil" id="soilCard">
+        <div class="metric-head">
+          <span>土壤湿度</span>
+          <span id="soilBadge" class="badge">--</span>
+        </div>
+        <div class="big"><span id="soilPct">--</span><span class="unit">%</span></div>
+        <div class="bar"><div id="soilBar"></div></div>
+        <div class="metric-foot">原始 ADC <b id="soilRaw">--</b></div>
+      </article>
+
+      <article class="card metric light">
+        <div class="metric-head">
+          <span>光照</span>
+          <span class="badge">BH1750</span>
+        </div>
+        <div class="big"><span id="lux">--</span><span class="unit">lux</span></div>
+        <div class="metric-foot">校准状态 <b id="calibrated">--</b></div>
+      </article>
+    </section>
+
+    <section class="card chart-card">
+      <div class="chart-head">
+        <h2>土壤湿度趋势</h2>
+        <span class="chart-meta">最近 2 小时</span>
+      </div>
+      <canvas id="soilChart" height="160" aria-label="土壤湿度趋势图"></canvas>
+    </section>
+
+    <section class="card chart-card">
+      <div class="chart-head">
+        <h2>光照趋势</h2>
+        <span class="chart-meta">最近 2 小时</span>
+      </div>
+      <canvas id="luxChart" height="160" aria-label="光照趋势图"></canvas>
+    </section>
+
+    <section class="card log-card">
+      <div class="chart-head">
+        <h2>最新数据</h2>
+        <button id="clearLog" class="link" type="button">清空</button>
+      </div>
+      <pre id="rawLog">等待数据…</pre>
+    </section>
+  </main>
+
+  <footer>
+    <p>数据由 ESP32 每 60 秒上传一次；本地采样每 2 秒一次。</p>
+    <p>这是只读监测界面，不包含水泵或窗帘控制。</p>
+  </footer>
+
+  <script src="./vendor/mqtt.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
