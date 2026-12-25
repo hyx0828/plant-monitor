@@ -101,7 +101,23 @@ python -m http.server 8765 --directory dashboard
 
 电脑浏览器打开 `http://127.0.0.1:8765/`。手机与电脑连接同一热点时，用电脑的局域网 IP 访问，例如 `http://192.168.152.x:8765/`。在页面里填写服务器地址、端口 `8084`、路径 `/mqtt`、订阅主题、MQTT 用户名和密码，点击“连接并订阅”。
 
-**安装到手机桌面**：PWA 的 Service Worker 需要 HTTPS 或 `localhost`，通过局域网 `http://` 打开时页面可用，但通常不能安装成完整 PWA。需要远程或安装使用时，把 `dashboard/` 目录部署到任意支持 HTTPS 的静态站点（例如 GitHub Pages、Cloudflare Pages），再用手机浏览器打开并选择“安装应用/添加到主屏幕”。
+**安装到手机桌面**：PWA 的 Service Worker 需要 HTTPS 或 `localhost`，通过局域网 `http://` 打开时页面可用，但通常不能安装成完整 PWA。
+
+**已部署地址（GitHub Pages）**：
+
+```text
+https://hyx0828.github.io/plant-monitor/
+```
+
+手机浏览器直接打开这个地址，填写 MQTT 用户名和密码后点击“连接并订阅”。这是 HTTPS 站点，手机浏览器可以安装为 PWA。
+
+**更新 GitHub Pages**：`main` 分支保存源码，`gh-pages` 分支保存静态站点。修改 `dashboard/` 后，在项目根目录执行：
+
+```powershell
+.\scripts\deploy-pages.cmd
+```
+
+脚本会把 `dashboard/` 的内容发布到 `gh-pages` 分支，GitHub Pages 会自动重新构建。需要先在本机完成 `gh auth login` 或配置 Git 凭据。也可以直接运行 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-pages.ps1`。
 
 **使用说明**：
 
