@@ -11,6 +11,7 @@ Preferences storage;
 bool storageReady = false;
 Calibration calibration = {0, 0};
 int pendingDry = 0;
+int lastPct = -1;
 
 void handleCommand(const char *cmd) {
   if (hotspot.command(cmd)) return;
@@ -18,14 +19,24 @@ void handleCommand(const char *cmd) {
     pump.report();
     return;
   }
+  if (strcmp(cmd, "pump auto") == 0) {
+    pump.setAuto(true);
+    return;
+  }
+  if (strcmp(cmd, "pump manual") == 0) {
+    pump.setAuto(false);
+    return;
+  }
+  if (strcmp(cmd, "pump reset") == 0) {
+    pump.resetCooldown();
+    return;
+  }
   if (strcmp(cmd, "pump on") == 0) {
-    pump.on();
-    pump.report("manual");
+    pump.manualOn();
     return;
   }
   if (strcmp(cmd, "pump off") == 0) {
-    pump.off();
-    pump.report("manual");
+    pump.manualOff();
     return;
   }
   if (strncmp(cmd, "pump test ", 10) == 0) {
@@ -34,18 +45,17 @@ void handleCommand(const char *cmd) {
       Serial.println("{\"error\":\"pump_test_1_to_10_seconds\"}");
       return;
     }
-    pump.on(static_cast<uint32_t>(seconds) * 1000UL);
-    pump.report("manual_test");
+    pump.test(static_cast<uint32_t>(seconds));
     return;
   }
   if (strncmp(cmd, "pump", 4) == 0) {
-    Serial.println("{\"error\":\"use_pump_on_off_test_status\"}");
+    Serial.println("{\"error\":\"use_pump_auto_manual_on_off_test_status\"}");
     return;
   }
   if (strcmp(cmd, "status") == 0) {
-    Serial.printf("{\"type\":\"status\",\"dry\":%d,\"wet\":%d,\"pending_dry\":%d,\"storage_ok\":%s,\"pump\":\"%s\"}\n",
+    Serial.printf("{\"type\":\"status\",\"dry\":%d,\"wet\":%d,\"pending_dry\":%d,\"storage_ok\":%s,\"pump\":\"%s\",\"pump_mode\":\"%s\"}\n",
                   calibration.dry, calibration.wet, pendingDry, storageReady ? "true" : "false",
-                  pump.running() ? "on" : "off");
+                  pump.running() ? "on" : "off", pump.autoEnabled() ? "auto" : "manual");
     return;
   }
   const bool dry = strcmp(cmd, "dry") == 0;
@@ -108,6 +118,7 @@ void pollSerial() {
 
 void reportSample(int raw, float lux) {
   const int pct = calibration.percent(raw);
+  lastPct = pct;
   cloudPublish(raw, lux, pct);
   Serial.printf("{\"type\":\"sample\",\"ms\":%lu,\"soil_raw\":%d,\"soil_pct\":", millis(), raw);
   if (pct < 0) Serial.print("null");
@@ -140,7 +151,7 @@ void loop() {
   pollSerial();
   hotspot.tick();
   cloudTick();
-  pump.tick();
+  pump.tick(lastPct);
   const uint32_t elapsed = millis() - started;
   if (!sampling && elapsed >= kPeriodMs) {
     lightStarted = startLight();
