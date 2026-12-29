@@ -3,6 +3,7 @@
 #include "Sensors.h"
 #include "Hotspot.h"
 #include "Cloud.h"
+#include "Pump.h"
 
 constexpr uint32_t kPeriodMs = 2000;
 constexpr uint32_t kConversionMs = 200;
@@ -13,9 +14,38 @@ int pendingDry = 0;
 
 void handleCommand(const char *cmd) {
   if (hotspot.command(cmd)) return;
+  if (strcmp(cmd, "pump") == 0 || strcmp(cmd, "pump status") == 0) {
+    pump.report();
+    return;
+  }
+  if (strcmp(cmd, "pump on") == 0) {
+    pump.on();
+    pump.report("manual");
+    return;
+  }
+  if (strcmp(cmd, "pump off") == 0) {
+    pump.off();
+    pump.report("manual");
+    return;
+  }
+  if (strncmp(cmd, "pump test ", 10) == 0) {
+    const int seconds = atoi(cmd + 10);
+    if (seconds < 1 || seconds > 10) {
+      Serial.println("{\"error\":\"pump_test_1_to_10_seconds\"}");
+      return;
+    }
+    pump.on(static_cast<uint32_t>(seconds) * 1000UL);
+    pump.report("manual_test");
+    return;
+  }
+  if (strncmp(cmd, "pump", 4) == 0) {
+    Serial.println("{\"error\":\"use_pump_on_off_test_status\"}");
+    return;
+  }
   if (strcmp(cmd, "status") == 0) {
-    Serial.printf("{\"type\":\"status\",\"dry\":%d,\"wet\":%d,\"pending_dry\":%d,\"storage_ok\":%s}\n",
-                  calibration.dry, calibration.wet, pendingDry, storageReady ? "true" : "false");
+    Serial.printf("{\"type\":\"status\",\"dry\":%d,\"wet\":%d,\"pending_dry\":%d,\"storage_ok\":%s,\"pump\":\"%s\"}\n",
+                  calibration.dry, calibration.wet, pendingDry, storageReady ? "true" : "false",
+                  pump.running() ? "on" : "off");
     return;
   }
   const bool dry = strcmp(cmd, "dry") == 0;
@@ -90,6 +120,7 @@ void reportSample(int raw, float lux) {
 
 void setup() {
   Serial.begin(115200);
+  pump.begin();
   beginSensors();
   storageReady = storage.begin("plant", false);
   if (storageReady && storage.isKey("soil_v1")) {
@@ -109,6 +140,7 @@ void loop() {
   pollSerial();
   hotspot.tick();
   cloudTick();
+  pump.tick();
   const uint32_t elapsed = millis() - started;
   if (!sampling && elapsed >= kPeriodMs) {
     lightStarted = startLight();
